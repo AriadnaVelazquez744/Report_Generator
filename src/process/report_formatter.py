@@ -285,7 +285,8 @@ def _transform_matches_for_report(
         justification = {
             'matching_categories': details.get('matching_categories', []),
             'matching_entities': details.get('matching_entities', []),
-            'article_categories': article.get('categories', []),
+            # Algunas rutas de procesamiento guardan las categorías solo en regex_annotations.categories
+            'article_categories': article.get('categories') or article.get('regex_annotations', {}).get('categories', []),
             'sentiment': article.get('sentiment', {}).get('label') if isinstance(article.get('sentiment'), dict) else None,
             'score': score,
             'keyword_score': details.get('keyword_score', 0),

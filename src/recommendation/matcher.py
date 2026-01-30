@@ -221,10 +221,8 @@ class SimpleMatcher:
             return 0.0
         
         sim = cosine_similarity([user_vector], [article_vector])[0][0]
-        
-        # Transformación sigmoidea suave para expandir rango útil
-        # Valores < 0.1 → ~0, valores > 0.3 → ~1
-        return 1 / (1 + math.exp(-10 * (sim - 0.15)))
+        sim = max(0.0, sim)          # ignorar similitudes negativas
+        return min(1.0, sim / 0.4)   # sim=0.4 → 1.0, sim=0.2 → 0.5
     
     def _calculate_time_score(self, article: Dict, half_life_days: float = 7.0) -> float:
         """
@@ -367,9 +365,15 @@ class SimpleMatcher:
         semantic = self._calculate_semantic_score(user_vector, article_vector)
         
         # 2. Score de categorías
+        user_cats = user_profile.get('categories', [])
+        # Algunos artículos guardan categorías bajo regex_annotations.categories
+        article_cats = article.get('categories')
+        if not article_cats:
+            article_cats = article.get('regex_annotations', {}).get('categories', [])
+
         category, matching_cats = self._calculate_category_score(
-            user_profile.get('categories', []),
-            article.get('categories', [])
+            user_cats,
+            article_cats,
         )
         
         # 3. Score de tiempo (artículos recientes tienen más peso)
@@ -378,7 +382,34 @@ class SimpleMatcher:
         
         # 4. Score de entidades (solo como señal adicional, no determinante)
         user_ents = self._extract_quality_entities(user_profile.get('entities', []))
-        article_ents = self._extract_quality_entities(article.get('entidades', []))
+
+        # Algunos artículos guardan entidades en knowledge_graph.entidades
+        raw_article_ents = article.get('entidades', [])
+        if not raw_article_ents:
+            kg = article.get('knowledge_graph', {}) or {}
+            kg_ents = kg.get('entidades', []) or []
+            converted_ents = []
+            if isinstance(kg_ents, list):
+                label_map = {
+                    'Lugar': 'LOC',
+                    'Persona': 'PER',
+                    'Organización': 'ORG',
+                    'Organizacion': 'ORG',
+                    'País': 'GPE',
+                    'Pais': 'GPE',
+                }
+                for ent in kg_ents:
+                    if not isinstance(ent, dict):
+                        continue
+                    name = ent.get('nombre')
+                    tipo = ent.get('tipo')
+                    if not name or not tipo:
+                        continue
+                    label = label_map.get(tipo, 'MISC')
+                    converted_ents.append({'text': name, 'label': label})
+            raw_article_ents = converted_ents
+
+        article_ents = self._extract_quality_entities(raw_article_ents)
         entity, matching_ents = self._match_entities(user_ents, article_ents)
         
         # Pesos dinámicos basados en la longitud de la query
